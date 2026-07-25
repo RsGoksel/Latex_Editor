@@ -8,13 +8,30 @@ Design notes:
   * Every path from the client is resolved and checked to stay inside its project root —
     the editor must never read or write outside a registered project.
 
-Run:  ~/TexForge/.venv/bin/python app.py   (port 7000)
+Security model (the server may bind 0.0.0.0, so both layers matter):
+  * Token gate: every /api/* call must carry the shared secret (X-Auth header or ?token=).
+    The token comes from $TEXFORGE_TOKEN, else it is auto-generated once into
+    ~/.texforge_token (mode 0600) and printed at startup.
+  * Registration allowlist: a directory can be registered as a project only if it lives
+    inside one of TEXFORGE_ROOTS (default: the local projects/ dir and ~/Speech). This stops
+    a caller from registering ~ or / and reading secrets through the file API.
+
+Env:
+  TEXFORGE_TOKEN   shared secret (default: auto-generated, persisted to ~/.texforge_token)
+  TEXFORGE_HOST    bind address (default 0.0.0.0)
+  TEXFORGE_PORT    bind port    (default 7000)
+  TEXFORGE_ROOTS   ':'-separated dirs allowed to be registered (default: projects/ + ~/Speech)
+
+Run:  ~/TexForge/.venv/bin/python app.py
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
+import secrets
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -23,12 +40,80 @@ from flask import Flask, jsonify, request, send_file, send_from_directory
 HERE = Path(__file__).resolve().parent
 PROJECTS_ROOT = HERE / "projects"
 REGISTRY = HERE / "projects.json"
-TECTONIC = os.path.expanduser("~/.local/bin/tectonic")
+
+
+def _resolve_tectonic() -> str:
+    """Prefer ~/.local/bin/tectonic, else whatever is on PATH."""
+    cand = Path(os.path.expanduser("~/.local/bin/tectonic"))
+    if cand.exists():
+        return str(cand)
+    from shutil import which
+    return which("tectonic") or str(cand)
+
+
+TECTONIC = _resolve_tectonic()
 TEXT_EXT = {".tex", ".bib", ".cls", ".sty", ".txt", ".md", ".bbl", ".json", ".yaml", ".yml"}
+READONLY_EXT = {".log", ".aux", ".blg", ".out", ".toc", ".fls", ".synctex"}
+PDF_EXT = {".pdf"}
 SKIP_DIRS = {".git", "__pycache__", ".venv", "node_modules"}
 MAX_COMPILE_S = 180
+MAX_COMPILES = 2                       # cap concurrent tectonic runs (DoS guard)
+_compile_slots = threading.Semaphore(MAX_COMPILES)
+
+
+# --------------------------------------------------------------------------- auth
+def _load_token() -> str:
+    tok = os.environ.get("TEXFORGE_TOKEN", "").strip()
+    if tok:
+        return tok
+    tf = Path(os.path.expanduser("~/.texforge_token"))
+    if tf.exists():
+        return tf.read_text().strip()
+    tok = secrets.token_urlsafe(24)
+    tf.write_text(tok)
+    os.chmod(tf, 0o600)
+    return tok
+
+
+TOKEN = _load_token()
+
+
+def _client_token() -> str:
+    return (request.headers.get("X-Auth")
+            or request.args.get("token")
+            or (request.get_json(silent=True) or {}).get("_token", "")
+            or "")
+
+
+# --------------------------------------------------------------------------- roots
+def _allowed_roots() -> list[Path]:
+    env = os.environ.get("TEXFORGE_ROOTS", "").strip()
+    if env:
+        roots = [Path(os.path.expanduser(x)).resolve() for x in env.split(":") if x]
+    else:
+        roots = [PROJECTS_ROOT.resolve(), Path(os.path.expanduser("~/Speech")).resolve()]
+    return roots
+
+
+def _inside_allowed(p: Path) -> bool:
+    p = p.resolve()
+    for r in _allowed_roots():
+        if p == r or r in p.parents:
+            return True
+    return False
+
 
 app = Flask(__name__, static_folder="static")
+
+
+@app.before_request
+def _gate():
+    """Require the token on every API route; static assets and the shell page stay open."""
+    path = request.path
+    if path.startswith("/api/"):
+        if not hmac.compare_digest(_client_token(), TOKEN):
+            return jsonify({"error": "unauthorized"}), 401
+    return None
 
 
 def load_registry() -> dict[str, str]:
@@ -68,8 +153,11 @@ def tree(root: Path, base: Path) -> list[dict]:
         if p.is_dir():
             out.append({"name": p.name, "path": rel, "dir": True, "children": tree(p, base)})
         else:
+            ext = p.suffix.lower()
+            kind = ("tex" if ext in TEXT_EXT else "pdf" if ext in PDF_EXT
+                    else "log" if ext in READONLY_EXT else "bin")
             out.append({"name": p.name, "path": rel, "dir": False,
-                        "editable": p.suffix.lower() in TEXT_EXT})
+                        "editable": ext in TEXT_EXT, "kind": kind})
     return out
 
 
@@ -94,14 +182,17 @@ def api_add_project():
     """Register an existing directory (e.g. a paper tree) or create a new blank project."""
     d = request.get_json(force=True)
     name = (d.get("name") or "").strip()
-    if not name:
-        return jsonify({"error": "name required"}), 400
+    if not name or "/" in name or name in {".", ".."}:
+        return jsonify({"error": "invalid name"}), 400
     reg = json.loads(REGISTRY.read_text()) if REGISTRY.exists() else {}
     path = (d.get("path") or "").strip()
     if path:                                          # register existing tree
         p = Path(os.path.expanduser(path)).resolve()
         if not p.is_dir():
             return jsonify({"error": f"not a directory: {p}"}), 400
+        if not _inside_allowed(p):
+            allowed = ", ".join(str(r) for r in _allowed_roots())
+            return jsonify({"error": f"path not inside an allowed root ({allowed})"}), 403
         reg[name] = str(p)
     else:                                             # new blank project with a starter main.tex
         p = (PROJECTS_ROOT / name).resolve()
@@ -134,7 +225,11 @@ def api_read(name):
         return jsonify({"error": str(e)}), 400
     if not p.is_file():
         return jsonify({"error": "not found"}), 404
-    return jsonify({"path": rel, "content": p.read_text(encoding="utf-8", errors="replace")})
+    ext = p.suffix.lower()
+    if ext not in TEXT_EXT and ext not in READONLY_EXT:
+        return jsonify({"error": f"binary file: {rel}"}), 415
+    return jsonify({"path": rel, "readonly": ext in READONLY_EXT,
+                    "content": p.read_text(encoding="utf-8", errors="replace")})
 
 
 @app.post("/api/file/<name>")
@@ -144,6 +239,8 @@ def api_write(name):
         p = safe_path(name, d.get("path", ""))
     except (KeyError, PermissionError) as e:
         return jsonify({"error": str(e)}), 400
+    if p.suffix.lower() not in TEXT_EXT:
+        return jsonify({"error": f"read-only file type: {p.suffix}"}), 403
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(d.get("content", ""), encoding="utf-8")
     return jsonify({"ok": True, "bytes": p.stat().st_size, "saved": time.strftime("%H:%M:%S")})
@@ -161,13 +258,16 @@ def api_compile(name):
     if not main.is_file():
         return jsonify({"error": f"main not found: {rel}"}), 404
     t0 = time.time()
-    try:
-        proc = subprocess.run([TECTONIC, main.name], cwd=str(main.parent),
-                              capture_output=True, text=True, timeout=MAX_COMPILE_S)
-        log = (proc.stdout or "") + (proc.stderr or "")
-        rc = proc.returncode
-    except subprocess.TimeoutExpired:
-        log, rc = f"TIMEOUT after {MAX_COMPILE_S}s", 124
+    with _compile_slots:
+        try:
+            proc = subprocess.run([TECTONIC, main.name], cwd=str(main.parent),
+                                  capture_output=True, text=True, timeout=MAX_COMPILE_S)
+            log = (proc.stdout or "") + (proc.stderr or "")
+            rc = proc.returncode
+        except subprocess.TimeoutExpired:
+            log, rc = f"TIMEOUT after {MAX_COMPILE_S}s", 124
+        except FileNotFoundError:
+            log, rc = (f"tectonic not found at {TECTONIC}. Install it or set it on PATH.", 127)
     pdf = main.with_suffix(".pdf")
     return jsonify({"rc": rc, "log": log[-20000:], "seconds": round(time.time() - t0, 1),
                     "pdf": str(pdf.relative_to(project_root(name))) if pdf.is_file() else None,
@@ -188,4 +288,15 @@ def api_pdf(name):
 
 if __name__ == "__main__":
     PROJECTS_ROOT.mkdir(exist_ok=True)
-    app.run(host="0.0.0.0", port=7000, threaded=True)
+    host = os.environ.get("TEXFORGE_HOST", "0.0.0.0")
+    port = int(os.environ.get("TEXFORGE_PORT", "7000"))
+    print(f"TexForge on http://{host}:{port}")
+    print(f"  auth token: {TOKEN}")
+    print(f"  allowed registration roots: {', '.join(str(r) for r in _allowed_roots())}")
+    try:
+        from waitress import serve                    # production WSGI if available
+        print("  server: waitress")
+        serve(app, host=host, port=port, threads=8)
+    except ImportError:
+        print("  server: flask dev (pip install waitress for production)")
+        app.run(host=host, port=port, threaded=True)

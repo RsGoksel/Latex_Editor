@@ -4,61 +4,90 @@
 <meta charset="utf-8">
 <title>TexForge — LaTeX Editör</title>
 <link rel="stylesheet" href="/static/codemirror.min.css">
-<link rel="stylesheet" href="/static/material-darker.min.css">
 <link rel="stylesheet" href="/static/dialog.min.css">
 <style>
-  :root{ --bg:#15171a; --panel:#1b1e22; --line:#2a2f36; --ink:#e6e6e6; --dim:#9aa3ad;
-         --accent:#eb6834; --ok:#1baf7a; --err:#e34948; }
+  /* Overleaf-benzeri açık tema: beyaz editör, gri panel, yeşil aksan */
+  :root{
+    --green:#138a07; --green-d:#0f6f05; --bar:#f4f4f4; --line:#dcdcdc;
+    --ink:#2c3645; --dim:#6b7683; --sidebar:#fafafa; --pdfbg:#7a7a7a;
+    --ok:#138a07; --err:#c0392b; --warn:#b8860b;
+  }
   *{box-sizing:border-box}
-  body{margin:0;height:100vh;display:flex;flex-direction:column;background:var(--bg);
-       color:var(--ink);font:14px/1.45 -apple-system,Segoe UI,Roboto,sans-serif}
-  header{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--panel);
-         border-bottom:1px solid var(--line)}
-  header h1{font-size:15px;margin:0;font-weight:650;letter-spacing:.3px}
-  header h1 span{color:var(--accent)}
-  select,button,input{background:#23272d;color:var(--ink);border:1px solid var(--line);
-         border-radius:6px;padding:5px 10px;font-size:13px}
-  button{cursor:pointer} button:hover{border-color:var(--accent)}
-  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-  #status{margin-left:auto;color:var(--dim);font-size:12px}
-  main{flex:1;display:grid;grid-template-columns:230px 1fr 1fr;min-height:0}
-  #files{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding:8px}
-  #files .f{padding:3px 8px;border-radius:5px;cursor:pointer;white-space:nowrap;
-            overflow:hidden;text-overflow:ellipsis}
-  #files .f:hover{background:#23272d}
-  #files .f.active{background:#2c3138;color:var(--accent)}
-  #files .d{color:var(--dim);padding:3px 4px;font-size:12px;text-transform:uppercase;
-            letter-spacing:.5px;margin-top:6px}
-  #editorwrap{display:flex;flex-direction:column;min-width:0;border-right:1px solid var(--line)}
-  .CodeMirror{flex:1;height:auto;font-size:13.5px;font-family:ui-monospace,Menlo,Consolas,monospace}
-  #right{display:flex;flex-direction:column;min-width:0}
-  #pdfbox{flex:1;background:#0f1113}
-  #pdfbox iframe{width:100%;height:100%;border:0}
-  #logbox{height:170px;overflow:auto;background:#101215;border-top:1px solid var(--line);
-          padding:8px 10px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#c9d1d9;
+  html,body{margin:0;height:100%}
+  body{display:flex;flex-direction:column;background:#fff;color:var(--ink);
+       font:14px/1.45 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{display:flex;align-items:center;gap:10px;padding:7px 12px;background:var(--bar);
+         border-bottom:1px solid var(--line);flex:0 0 auto}
+  header h1{font-size:15px;margin:0 6px 0 0;font-weight:700;letter-spacing:.2px;color:#333}
+  header h1 span{color:var(--green)}
+  select,button,input{background:#fff;color:var(--ink);border:1px solid #c8c8c8;
+        border-radius:4px;padding:5px 9px;font-size:13px;font-family:inherit}
+  button{cursor:pointer} button:hover{background:#f0f0f0}
+  button.primary{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+  button.primary:hover{background:var(--green-d)}
+  #status{margin-left:auto;color:var(--dim);font-size:12.5px;display:flex;align-items:center;gap:8px}
+  .pill{font-size:11.5px;padding:2px 8px;border-radius:99px;background:#ececec;color:var(--dim)}
+  .pill.ok{background:#e4f3e2;color:var(--ok)} .pill.err{background:#fbeaea;color:var(--err)}
+  .pill.warn{background:#fdf3dd;color:var(--warn)}
+
+  main{flex:1;display:flex;min-height:0}
+  #files{width:250px;flex:0 0 auto;background:var(--sidebar);border-right:1px solid var(--line);
+         overflow:auto;padding:8px 6px}
+  .ftitle{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#8a949e;
+          padding:4px 8px 6px}
+  #files .f{padding:4px 8px;border-radius:4px;cursor:pointer;white-space:nowrap;
+            overflow:hidden;text-overflow:ellipsis;display:flex;gap:6px;align-items:center}
+  #files .f:hover{background:#eef0f2}
+  #files .f.active{background:#e3efe1;color:var(--green);font-weight:600}
+  #files .d{color:#8a949e;padding:5px 6px 2px;font-size:11.5px;font-weight:600}
+  .ic{font-size:11px;opacity:.75;width:14px;text-align:center}
+
+  #split{flex:1;display:flex;min-width:0}
+  #editorwrap{flex:1 1 50%;display:flex;flex-direction:column;min-width:0}
+  #tabbar{flex:0 0 auto;background:#f8f8f8;border-bottom:1px solid var(--line);
+          padding:5px 10px;font-size:12.5px;color:var(--dim);display:flex;gap:10px;align-items:center}
+  #tabbar b{color:var(--ink);font-weight:600}
+  .CodeMirror{flex:1;height:auto;font-size:13.5px;
+              font-family:ui-monospace,Menlo,Consolas,"Liberation Mono",monospace}
+  .CodeMirror-gutters{background:#fafafa;border-right:1px solid #eee}
+  #gutterdrag{flex:0 0 5px;cursor:col-resize;background:var(--line)}
+  #gutterdrag:hover{background:var(--green)}
+  #right{flex:1 1 50%;display:flex;flex-direction:column;min-width:0;background:var(--pdfbg)}
+  #rightbar{flex:0 0 auto;background:#f8f8f8;border-bottom:1px solid var(--line);
+            padding:5px 10px;font-size:12.5px;color:var(--dim);display:flex;gap:10px;align-items:center}
+  #pdfbox{flex:1;min-height:0}
+  #pdfbox iframe{width:100%;height:100%;border:0;background:var(--pdfbg)}
+  #logbox{flex:0 0 auto;max-height:38%;overflow:auto;background:#fbfbfb;
+          border-top:1px solid var(--line);padding:8px 10px;
+          font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;color:#444;
           white-space:pre-wrap;display:none}
   #logbox.show{display:block}
-  .pill{font-size:11px;padding:2px 7px;border-radius:99px;background:#23272d;color:var(--dim)}
-  .pill.ok{background:rgba(27,175,122,.15);color:var(--ok)}
-  .pill.err{background:rgba(227,73,72,.15);color:var(--err)}
+  .roNote{background:#fdf3dd;color:#8a6d1a;padding:3px 9px;border-radius:4px;font-size:12px}
 </style>
 </head>
 <body>
 <header>
   <h1>Tex<span>Forge</span></h1>
-  <select id="proj"></select>
-  <button id="addproj" title="Var olan bir dizini projeye ekle">+ proje</button>
-  <input id="mainfile" value="main.tex" size="14" title="Derlenecek ana dosya">
-  <button class="primary" id="compile">Derle ⌘↵</button>
+  <select id="proj" title="Proje"></select>
+  <button id="addproj">+ proje</button>
+  <input id="mainfile" value="main.tex" size="12" title="Derlenecek ana dosya">
+  <button class="primary" id="compile">▶ Derle</button>
   <button id="togglelog">Log</button>
   <span id="status"></span>
 </header>
 <main>
   <div id="files"></div>
-  <div id="editorwrap"><textarea id="code"></textarea></div>
-  <div id="right">
-    <div id="pdfbox"><iframe id="pdf" src="about:blank"></iframe></div>
-    <div id="logbox"></div>
+  <div id="split">
+    <div id="editorwrap">
+      <div id="tabbar"><b id="tabname">—</b><span id="rostate"></span></div>
+      <textarea id="code"></textarea>
+    </div>
+    <div id="gutterdrag"></div>
+    <div id="right">
+      <div id="rightbar"><b id="pdfname">PDF</b><span id="pdfinfo"></span></div>
+      <div id="pdfbox"><iframe id="pdf" src="about:blank"></iframe></div>
+      <div id="logbox"></div>
+    </div>
   </div>
 </main>
 
@@ -70,96 +99,138 @@
 <script src="/static/searchcursor.min.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-let project = null, curFile = null, dirty = false;
+let project=null, curFile=null, dirty=false, readonly=false, treeCache=[];
+
+// --- auth: token localStorage'da tutulur, her API cagrisina X-Auth basligiyla gider ---
+function getToken(){
+  let t = localStorage.getItem('tf_token');
+  if(!t){ t = prompt('TexForge erişim anahtarı (sunucu başlangıcında yazılır):') || ''; if(t) localStorage.setItem('tf_token', t); }
+  return t;
+}
+async function api(url, opts={}){
+  opts.headers = Object.assign({'X-Auth': getToken()}, opts.headers||{});
+  const r = await fetch(url, opts);
+  if(r.status === 401){ localStorage.removeItem('tf_token'); status('anahtar geçersiz — yenile','err'); throw new Error('unauthorized'); }
+  return r;
+}
+// XSS: dosya/proje adlari innerHTML'e girmeden once kacisla
+function esc(s){ return String(s).replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 const cm = CodeMirror.fromTextArea($('#code'), {
-  mode:'stex', theme:'material-darker', lineNumbers:true, lineWrapping:true,
-  autoCloseBrackets:true, extraKeys:{
-    'Cmd-S':save, 'Ctrl-S':save, 'Cmd-Enter':compile, 'Ctrl-Enter':compile
-  }
+  mode:'stex', lineNumbers:true, lineWrapping:true, autoCloseBrackets:true,
+  extraKeys:{'Cmd-S':save,'Ctrl-S':save,'Cmd-Enter':compile,'Ctrl-Enter':compile}
 });
-cm.on('change', () => { if(curFile){ dirty = true; status('düzenlendi •'); } });
+cm.on('change', () => { if(curFile && !readonly){ dirty=true; status('düzenlendi •'); } });
 
 function status(t, cls){ $('#status').innerHTML = cls ? `<span class="pill ${cls}">${t}</span>` : t; }
 
 async function loadProjects(){
-  const ps = await (await fetch('/api/projects')).json();
-  $('#proj').innerHTML = ps.map(p=>`<option value="${p.name}">${p.name}</option>`).join('');
+  const ps = await (await api('/api/projects')).json();
+  $('#proj').innerHTML = ps.map(p=>`<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
   if(ps.length){ project = ps[0].name; $('#proj').value = project; await loadTree(); }
 }
-$('#proj').onchange = async e => { project = e.target.value; curFile=null; await loadTree(); };
+$('#proj').onchange = async e => { project=e.target.value; curFile=null; await loadTree(); };
 
 $('#addproj').onclick = async () => {
   const name = prompt('Proje adı:'); if(!name) return;
-  const path = prompt('Var olan dizin yolu (boş = yeni boş proje):', '');
-  const r = await (await fetch('/api/projects',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({name, path})})).json();
+  const path = prompt('Var olan dizin yolu (boş bırakırsan yeni boş proje):','');
+  const r = await (await api('/api/projects',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({name,path})})).json();
   if(r.error) return alert(r.error);
-  await loadProjects(); $('#proj').value = name; project = name; await loadTree();
+  await loadProjects(); $('#proj').value=name; project=name; await loadTree();
 };
 
+const ICON = {tex:'📄', pdf:'📕', log:'📋', bin:'📦'};
 function renderTree(nodes, depth=0){
-  let h = '';
+  let h='';
   for(const n of nodes){
     const pad = 6 + depth*12;
-    if(n.dir){
-      h += `<div class="d" style="padding-left:${pad}px">${n.name}</div>` + renderTree(n.children, depth+1);
-    } else {
+    if(n.dir){ h += `<div class="d" style="padding-left:${pad}px">${esc(n.name)}/</div>` + renderTree(n.children, depth+1); }
+    else{
       const cls = n.path===curFile ? 'f active' : 'f';
-      h += `<div class="${cls}" style="padding-left:${pad}px" data-p="${n.path}" data-e="${n.editable}">${n.name}</div>`;
+      h += `<div class="${cls}" style="padding-left:${pad}px" data-p="${esc(n.path)}" data-k="${esc(n.kind)}">
+              <span class="ic">${ICON[n.kind]||'📄'}</span>${esc(n.name)}</div>`;
     }
   }
   return h;
 }
 async function loadTree(){
-  const t = await (await fetch(`/api/tree/${project}`)).json();
-  $('#files').innerHTML = renderTree(t);
-  $('#files').querySelectorAll('.f').forEach(el => el.onclick = () => open(el.dataset.p, el.dataset.e==='true'));
-  const main = $('#mainfile').value;
-  if(!curFile && t.length) open(main, true);
+  treeCache = await (await api(`/api/tree/${encodeURIComponent(project)}`)).json();
+  $('#files').innerHTML = `<div class="ftitle">${esc(project)}</div>` + renderTree(treeCache);
+  $('#files').querySelectorAll('.f').forEach(el =>
+    el.onclick = () => open(el.dataset.p, el.dataset.k));
+  if(!curFile) open($('#mainfile').value, 'tex');
 }
 
-async function open(path, editable){
-  if(!editable){ return alert('Bu dosya türü editörde açılmıyor: ' + path); }
+async function open(path, kind){
+  if(kind === 'pdf'){                       // PDF: sağ panelde göster, editörü bozma
+    $('#pdf').src = `/api/pdf/${encodeURIComponent(project)}?path=${encodeURIComponent(path)}&t=${Date.now()}&token=${encodeURIComponent(getToken())}`;
+    $('#pdfname').textContent = path;
+    $('#pdfinfo').innerHTML = '<span class="pill">görüntüleyici</span>';
+    return;
+  }
+  if(kind === 'bin'){ return status('ikili dosya görüntülenemez: '+path, 'warn'); }
   if(dirty && !confirm('Kaydedilmemiş değişiklik var, yine de aç?')) return;
-  const r = await (await fetch(`/api/file/${project}?path=${encodeURIComponent(path)}`)).json();
-  if(r.error) return status(r.error, 'err');
-  curFile = path; dirty = false;
+  const r = await (await api(`/api/file/${encodeURIComponent(project)}?path=${encodeURIComponent(path)}`)).json();
+  if(r.error) return status(r.error,'err');
+  curFile=path; dirty=false; readonly=!!r.readonly;
   cm.setValue(r.content); cm.clearHistory();
-  status(path);
+  cm.setOption('readOnly', readonly);
+  cm.setOption('mode', path.endsWith('.tex')||path.endsWith('.sty')||path.endsWith('.cls') ? 'stex' : 'text/plain');
+  $('#tabname').textContent = path;
+  $('#rostate').innerHTML = readonly ? '<span class="roNote">salt-okunur (derleme çıktısı)</span>' : '';
+  status(readonly ? 'salt-okunur açıldı' : 'açıldı');
   loadTree();
 }
 
 async function save(){
   if(!curFile) return;
-  const r = await (await fetch(`/api/file/${project}`,{method:'POST',
+  if(readonly) return status('bu dosya salt-okunur','warn');
+  const r = await (await api(`/api/file/${encodeURIComponent(project)}`,{method:'POST',
     headers:{'Content-Type':'application/json'},
     body:JSON.stringify({path:curFile, content:cm.getValue()})})).json();
   if(r.error) return status(r.error,'err');
-  dirty = false; status(`kaydedildi ${r.saved}`, 'ok');
+  dirty=false; status(`kaydedildi ${r.saved}`,'ok');
 }
 
 async function compile(){
-  if(dirty) await save();
+  if(dirty && !readonly) await save();
   status('derleniyor…');
-  const main = $('#mainfile').value;
-  const r = await (await fetch(`/api/compile/${project}`,{method:'POST',
-    headers:{'Content-Type':'application/json'}, body:JSON.stringify({main})})).json();
+  const r = await (await api(`/api/compile/${encodeURIComponent(project)}`,{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({main:$('#mainfile').value})})).json();
   if(r.error) return status(r.error,'err');
   $('#logbox').textContent = r.log || '(log yok)';
+  const warns = (r.log.match(/warning/gi)||[]).length;
   if(r.pdf){
-    $('#pdf').src = `/api/pdf/${project}?path=${encodeURIComponent(r.pdf)}&t=${r.pdf_mtime}`;
-    status(r.rc===0 ? `derlendi ${r.seconds}s` : `uyarılı derleme (rc=${r.rc}) ${r.seconds}s`,
-           r.rc===0 ? 'ok' : 'err');
+    $('#pdf').src = `/api/pdf/${encodeURIComponent(project)}?path=${encodeURIComponent(r.pdf)}&t=${r.pdf_mtime}&token=${encodeURIComponent(getToken())}`;
+    $('#pdfname').textContent = r.pdf;
+    $('#pdfinfo').innerHTML = `<span class="pill ok">${r.seconds}s</span>` +
+      (warns ? `<span class="pill warn">${warns} uyarı</span>` : '');
+    status(r.rc===0 ? 'derleme başarılı' : `rc=${r.rc}`, r.rc===0?'ok':'warn');
+    loadTree();
   } else {
-    status(`HATA (rc=${r.rc}) — log'a bak`, 'err');
+    status(`derleme HATASI (rc=${r.rc})`,'err');
     $('#logbox').classList.add('show');
   }
 }
 $('#compile').onclick = compile;
 $('#togglelog').onclick = () => $('#logbox').classList.toggle('show');
-window.addEventListener('beforeunload', e => { if(dirty){ e.preventDefault(); e.returnValue=''; } });
 
+// sürüklenebilir bölme
+(function(){
+  const g=$('#gutterdrag'), L=$('#editorwrap'), R=$('#right'); let drag=false;
+  g.onmousedown = e => { drag=true; e.preventDefault(); document.body.style.userSelect='none'; };
+  window.onmousemove = e => {
+    if(!drag) return;
+    const rect = $('#split').getBoundingClientRect();
+    const pct = Math.min(85, Math.max(15, (e.clientX-rect.left)/rect.width*100));
+    L.style.flex = `0 0 ${pct}%`; R.style.flex = `1 1 ${100-pct}%`;
+  };
+  window.onmouseup = () => { drag=false; document.body.style.userSelect=''; cm.refresh(); };
+})();
+window.addEventListener('beforeunload', e => { if(dirty){ e.preventDefault(); e.returnValue=''; } });
 loadProjects();
 </script>
 </body>
