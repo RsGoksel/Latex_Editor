@@ -274,6 +274,42 @@ def api_compile(name):
                     "pdf_mtime": int(pdf.stat().st_mtime) if pdf.is_file() else 0})
 
 
+@app.get("/api/freshness/<name>")
+def api_freshness(name):
+    """PDF'in kaynaktan GERI kalip kalmadigini soyler.
+
+    Kullanici 'ekranda gordugum PDF guncel mi?' diye emin olamiyordu. Bu uc yani
+    karsilastirir: en son degisen kaynak dosya, PDF'in mtime'i ve gecen sure.
+    stale=True ise PDF'ten SONRA duzenlenmis bir .tex var demektir.
+    """
+    rel = request.args.get("path", "main.pdf")
+    try:
+        pdf = safe_path(name, rel)
+        root = project_root(name)
+    except (KeyError, PermissionError) as e:
+        return jsonify({"error": str(e)}), 400
+    newest, newest_t = None, 0.0
+    for f in root.rglob("*"):
+        if f.suffix.lower() in TEXT_EXT and f.is_file() and not any(
+                d in f.parts for d in SKIP_DIRS):
+            m = f.stat().st_mtime
+            if m > newest_t:
+                newest, newest_t = f, m
+    if not pdf.is_file():
+        return jsonify({"pdf": None, "stale": True,
+                        "newest_source": str(newest.relative_to(root)) if newest else None})
+    pdf_t = pdf.stat().st_mtime
+    return jsonify({
+        "pdf": rel,
+        "pdf_mtime": int(pdf_t),
+        "pdf_age_s": int(time.time() - pdf_t),
+        "newest_source": str(newest.relative_to(root)) if newest else None,
+        "source_mtime": int(newest_t),
+        "stale": newest_t > pdf_t + 1,
+        "lag_s": int(newest_t - pdf_t),
+    })
+
+
 @app.get("/api/pdf/<name>")
 def api_pdf(name):
     rel = request.args.get("path", "main.pdf")

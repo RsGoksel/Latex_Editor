@@ -62,6 +62,10 @@
           font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;color:#444;
           white-space:pre-wrap;display:none}
   #logbox.show{display:block}
+  .fresh{font-size:11.5px;padding:2px 9px;border-radius:99px;font-weight:600}
+  .fresh.ok{background:#e4f3e2;color:#138a07}
+  .fresh.stale{background:#fbeaea;color:#c0392b}
+  .fresh.none{background:#ececec;color:#6b7683}
   .roNote{background:#fdf3dd;color:#8a6d1a;padding:3px 9px;border-radius:4px;font-size:12px}
 </style>
 </head>
@@ -84,7 +88,7 @@
     </div>
     <div id="gutterdrag"></div>
     <div id="right">
-      <div id="rightbar"><b id="pdfname">PDF</b><span id="pdfinfo"></span></div>
+      <div id="rightbar"><b id="pdfname">PDF</b><span id="pdfinfo"></span><span id="fresh" class="fresh none">…</span></div>
       <div id="pdfbox"><iframe id="pdf" src="about:blank"></iframe></div>
       <div id="logbox"></div>
     </div>
@@ -161,6 +165,7 @@ async function loadTree(){
   $('#files').querySelectorAll('.f').forEach(el =>
     el.onclick = () => open(el.dataset.p, el.dataset.k));
   if(!curFile) open($('#mainfile').value, 'tex');
+  checkFresh();
 }
 
 async function open(path, kind){
@@ -209,12 +214,36 @@ async function compile(){
     $('#pdfinfo').innerHTML = `<span class="pill ok">${r.seconds}s</span>` +
       (warns ? `<span class="pill warn">${warns} uyarı</span>` : '');
     status(r.rc===0 ? 'derleme başarılı' : `rc=${r.rc}`, r.rc===0?'ok':'warn');
-    loadTree();
+    loadTree(); checkFresh();
   } else {
     status(`derleme HATASI (rc=${r.rc})`,'err');
     $('#logbox').classList.add('show');
   }
 }
+
+async function checkFresh(){
+  if(!project) return;
+  try{
+    const r = await api(`/api/freshness/${encodeURIComponent(project)}?path=${encodeURIComponent($('#mainfile').value.replace(/\.tex$/,'.pdf'))}`);
+    const f = await r.json();
+    const el = $('#fresh');
+    if(!f.pdf){ el.className='fresh stale'; el.textContent='PDF yok — derle'; return; }
+    const age = f.pdf_age_s < 60 ? `${f.pdf_age_s} sn`
+              : f.pdf_age_s < 3600 ? `${Math.round(f.pdf_age_s/60)} dk`
+              : `${(f.pdf_age_s/3600).toFixed(1)} sa`;
+    if(f.stale){
+      el.className='fresh stale';
+      el.textContent = `⚠ ESKİ — ${f.newest_source} ${Math.round(f.lag_s/60)} dk sonra düzenlendi`;
+      el.title = 'Kaynak PDF\'ten yeni. Derle\'ye bas.';
+    } else {
+      el.className='fresh ok';
+      el.textContent = `✓ güncel · ${age} önce derlendi`;
+      el.title = `PDF: ${new Date(f.pdf_mtime*1000).toLocaleString()}\nen son kaynak: ${f.newest_source}`;
+    }
+  }catch(e){ $('#fresh').className='fresh none'; $('#fresh').textContent='?'; }
+}
+setInterval(checkFresh, 15000);
+
 $('#compile').onclick = compile;
 $('#togglelog').onclick = () => $('#logbox').classList.toggle('show');
 
