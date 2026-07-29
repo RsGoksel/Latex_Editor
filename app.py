@@ -303,14 +303,12 @@ def api_freshness(name):
     # Dahili surum damgasi (version.tex) varsa numarasini da don: kullanici indirdigi
     # PDF'in kapaginda ayni numarayi gorup dogru dosyayi aldigindan emin olabilsin.
     version = None
-    for vf in root.rglob("version.tex"):
-        if any(d in vf.parts for d in SKIP_DIRS):
-            continue
-        m = re.search(r"\\newcommand\{\\paperversion\}\{([^}]*)\}", vf.read_text(
-            encoding="utf-8", errors="replace"))
+    main_tex = pdf.with_suffix(".tex")
+    if main_tex.is_file():
+        m = re.search(r"^%\s*PAPER VERSION:\s*(\S+)", main_tex.read_text(
+            encoding="utf-8", errors="replace"), re.M)
         if m:
             version = m.group(1)
-            break
     return jsonify({
         "pdf": rel,
         "version": version,
