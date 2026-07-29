@@ -32,6 +32,7 @@ import os
 import secrets
 import subprocess
 import threading
+import re
 import time
 from pathlib import Path
 
@@ -299,8 +300,20 @@ def api_freshness(name):
         return jsonify({"pdf": None, "stale": True,
                         "newest_source": str(newest.relative_to(root)) if newest else None})
     pdf_t = pdf.stat().st_mtime
+    # Dahili surum damgasi (version.tex) varsa numarasini da don: kullanici indirdigi
+    # PDF'in kapaginda ayni numarayi gorup dogru dosyayi aldigindan emin olabilsin.
+    version = None
+    for vf in root.rglob("version.tex"):
+        if any(d in vf.parts for d in SKIP_DIRS):
+            continue
+        m = re.search(r"\\newcommand\{\\paperversion\}\{([^}]*)\}", vf.read_text(
+            encoding="utf-8", errors="replace"))
+        if m:
+            version = m.group(1)
+            break
     return jsonify({
         "pdf": rel,
+        "version": version,
         "pdf_mtime": int(pdf_t),
         "pdf_age_s": int(time.time() - pdf_t),
         "newest_source": str(newest.relative_to(root)) if newest else None,

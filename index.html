@@ -233,12 +233,13 @@ async function checkFresh(){
               : `${(f.pdf_age_s/3600).toFixed(1)} sa`;
     if(f.stale){
       el.className='fresh stale';
-      el.textContent = `⚠ ESKİ — ${f.newest_source} ${Math.round(f.lag_s/60)} dk sonra düzenlendi`;
+      el.textContent = `⚠ ESKİ${f.version?' (v'+f.version+' bayat)':''} — ${f.newest_source} ${Math.round(f.lag_s/60)} dk sonra düzenlendi`;
       el.title = 'Kaynak PDF\'ten yeni. Derle\'ye bas.';
     } else {
       el.className='fresh ok';
-      el.textContent = `✓ güncel · ${age} önce derlendi`;
-      el.title = `PDF: ${new Date(f.pdf_mtime*1000).toLocaleString()}\nen son kaynak: ${f.newest_source}`;
+      el.textContent = `✓ güncel${f.version?' · v'+f.version:''} · ${age} önce derlendi`;
+      el.title = `PDF: ${new Date(f.pdf_mtime*1000).toLocaleString()}\nen son kaynak: ${f.newest_source}`
+                 + (f.version?`\nsürüm v${f.version} — indirdiğin PDF'in kapağında da bu numara yazmalı`:'');
     }
   }catch(e){ $('#fresh').className='fresh none'; $('#fresh').textContent='?'; }
 }
